@@ -7,6 +7,7 @@ import {
   Users, FolderOpen, Cpu, Plus, Trash2, Pencil, Tag,
   ChevronRight, ChevronDown, Folder, FolderOpen as FolderOpenIcon,
   Shield, ShieldCheck, X, Search, Building2, Layers, Check,
+  Globe, Save,
 } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -45,7 +46,7 @@ interface ProductCategory {
   createdAt: string;
 }
 
-type Tab = "users" | "folder-permissions" | "firmware-permissions" | "product-categories";
+type Tab = "users" | "folder-permissions" | "firmware-permissions" | "product-categories" | "system";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -483,9 +484,20 @@ function FirmwarePermissionsTab({ users, onReload }: { users: User[]; onReload: 
   const [addLevel, setAddLevel] = useState<"view" | "manage">("view");
   const [saving, setSaving] = useState(false);
   const [grantedSearch, setGrantedSearch] = useState("");
+  // Local overrides for optimistic UI updates
+  const [localOverrides, setLocalOverrides] = useState<Map<string, boolean | null>>(new Map());
 
-  const grantedUsers = users.filter((u) => u.role !== "ADMIN" && !!u.firmwarePermission);
-  const availableUsers = users.filter((u) => u.role !== "ADMIN" && !u.firmwarePermission);
+  const grantedUsers = users
+    .filter((u) => u.role !== "ADMIN" && !!u.firmwarePermission)
+    .map((u) => {
+      const override = localOverrides.get(u.id);
+      if (override === undefined) return u;
+      if (override === null) return null; // removed
+      return { ...u, firmwarePermission: { ...u.firmwarePermission!, canManage: override } };
+    })
+    .filter((u): u is User => u !== null);
+
+  const availableUsers = users.filter((u) => u.role !== "ADMIN" && !u.firmwarePermission && !localOverrides.has(u.id));
 
   const filteredGranted = grantedUsers.filter((u) =>
     matchesSearch(grantedSearch, u.name, u.email, u.company, u.department)
@@ -500,22 +512,24 @@ function FirmwarePermissionsTab({ users, onReload }: { users: User[]; onReload: 
       body: JSON.stringify({ canManage: addLevel === "manage" }),
     });
     setAddUserId("");
-    onReload();
     setSaving(false);
+    onReload();
   }
 
-  async function handleChangeLevel(userId: string, level: "view" | "manage") {
-    await fetch(`/api/users/${userId}/firmware-permission`, {
+  function handleChangeLevel(userId: string, level: "view" | "manage") {
+    // Optimistic: update UI immediately
+    setLocalOverrides((prev) => new Map(prev).set(userId, level === "manage"));
+    // Fire API in background
+    fetch(`/api/users/${userId}/firmware-permission`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ canManage: level === "manage" }),
     });
-    onReload();
   }
 
-  async function handleRemove(userId: string) {
-    await fetch(`/api/users/${userId}/firmware-permission`, { method: "DELETE" });
-    onReload();
+  function handleRemove(userId: string) {
+    setLocalOverrides((prev) => new Map(prev).set(userId, null));
+    fetch(`/api/users/${userId}/firmware-permission`, { method: "DELETE" }).then(() => onReload());
   }
 
   const levelConfig = {
@@ -867,6 +881,154 @@ function ProductCategoriesTab() {
   );
 }
 
+// ─── System Config Tab ──────────────────────────────────────────────────────
+
+function SystemConfigTab() {
+  const [config, setConfig] = useState({ siteProtocol: "http", siteDomain: "", sitePort: "3000" });
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/system-config")
+      .then((r) => r.ok ? r.json() : {})
+      .then((data: Record<string, string>) => {
+        setConfig({
+          siteProtocol: data.siteProtocol || "http",
+          siteDomain: data.siteDomain || "",
+          sitePort: data.sitePort || "3000",
+        });
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function handleSave() {
+    setSaving(true);
+    setSaved(false);
+    const res = await fetch("/api/system-config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(config),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setConfig({
+        siteProtocol: data.siteProtocol || "http",
+        siteDomain: data.siteDomain || "",
+        sitePort: data.sitePort || "3000",
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || "Save failed");
+    }
+    setSaving(false);
+  }
+
+  const previewUrl = config.siteDomain
+    ? `${config.siteProtocol}://${config.siteDomain}${config.sitePort && config.sitePort !== "80" && config.sitePort !== "443" ? `:${config.sitePort}` : ""}`
+    : "";
+
+  if (loading) {
+    return <div className="text-sm text-gray-400 py-8 text-center">Loading...</div>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+        <p className="font-medium mb-1">Site URL Configuration</p>
+        <ul className="space-y-0.5 text-xs text-blue-700">
+          <li>• Configure the domain name or IP address for this system</li>
+          <li>• This URL is used for authentication callbacks and system links</li>
+          <li>• After saving, you need to restart the application for changes to take full effect</li>
+          <li>• Make sure the domain/IP is accessible from client browsers</li>
+        </ul>
+      </div>
+
+      <div className="bg-white border border-gray-200 rounded-lg p-5 space-y-5">
+        {/* Protocol */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Protocol</label>
+          <select
+            value={config.siteProtocol}
+            onChange={(e) => setConfig({ ...config, siteProtocol: e.target.value })}
+            className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="http">HTTP</option>
+            <option value="https">HTTPS</option>
+          </select>
+          <p className="mt-1 text-xs text-gray-400">Use HTTPS for production environments with SSL certificates</p>
+        </div>
+
+        {/* Domain / IP */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Domain Name / IP Address <span className="text-red-500">*</span>
+          </label>
+          <input
+            value={config.siteDomain}
+            onChange={(e) => setConfig({ ...config, siteDomain: e.target.value })}
+            placeholder="e.g. example.com or 192.168.1.100"
+            className="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <p className="mt-1 text-xs text-gray-400">Enter your server&apos;s domain name or IP address (without protocol or port)</p>
+        </div>
+
+        {/* Port */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Port</label>
+          <input
+            value={config.sitePort}
+            onChange={(e) => setConfig({ ...config, sitePort: e.target.value })}
+            placeholder="e.g. 3000, 80, 443"
+            className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <p className="mt-1 text-xs text-gray-400">Default: 3000 for development, 80 for HTTP, 443 for HTTPS</p>
+        </div>
+
+        {/* URL Preview */}
+        {previewUrl && (
+          <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
+            <p className="text-xs font-medium text-gray-500 mb-1">Site URL Preview</p>
+            <p className="text-sm font-mono text-gray-800">{previewUrl}</p>
+          </div>
+        )}
+
+        {/* Save */}
+        <div className="flex items-center gap-3 pt-2">
+          <button
+            onClick={handleSave}
+            disabled={saving || !config.siteDomain.trim()}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            {saving ? "Saving..." : "Save Configuration"}
+          </button>
+          {saved && (
+            <span className="flex items-center gap-1 text-sm text-green-600">
+              <Check className="w-4 h-4" /> Saved successfully
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Environment Variable Reference */}
+      <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
+        <p className="font-medium mb-1">Environment Variable</p>
+        <p className="text-xs text-amber-700 mb-2">
+          The <code className="bg-amber-100 px-1 py-0.5 rounded">NEXTAUTH_URL</code> in your <code className="bg-amber-100 px-1 py-0.5 rounded">.env</code> file should match the URL configured above for authentication to work correctly.
+        </p>
+        {previewUrl && (
+          <div className="bg-amber-100/50 rounded px-2 py-1.5 font-mono text-xs text-amber-900">
+            NEXTAUTH_URL=&quot;{previewUrl}&quot;
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function SettingsPage() {
@@ -927,6 +1089,7 @@ export default function SettingsPage() {
     { id: "folder-permissions" as Tab,   label: "Folder Permissions",   icon: FolderOpen },
     { id: "firmware-permissions" as Tab, label: "Firmware Permissions", icon: Cpu },
     { id: "product-categories" as Tab,  label: "Product Categories",  icon: Tag },
+    { id: "system" as Tab,              label: "System",              icon: Globe },
   ];
 
   if (status === "loading" || !isAdmin) {
@@ -1084,6 +1247,16 @@ export default function SettingsPage() {
                 <h2 className="text-sm font-semibold text-gray-700">Product Category Management</h2>
               </div>
               <ProductCategoriesTab />
+            </div>
+          )}
+
+          {/* System Config */}
+          {tab === "system" && (
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-sm font-semibold text-gray-700">System Configuration</h2>
+              </div>
+              <SystemConfigTab />
             </div>
           )}
         </div>

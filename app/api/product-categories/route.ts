@@ -7,11 +7,15 @@ export async function GET() {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const categories = await prisma.productCategory.findMany({
-    orderBy: { name: "asc" },
-  });
-
-  return NextResponse.json(categories);
+  try {
+    const categories = await prisma.productCategory.findMany({
+      orderBy: { name: "asc" },
+    });
+    return NextResponse.json(categories);
+  } catch (err: any) {
+    console.error("Product category list error:", err);
+    return NextResponse.json({ error: err.message || "Internal error" }, { status: 500 });
+  }
 }
 
 // POST /api/product-categories - create (admin only)
@@ -26,14 +30,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
 
-  const existing = await prisma.productCategory.findUnique({ where: { name: name.trim() } });
-  if (existing) {
-    return NextResponse.json({ error: "Category already exists" }, { status: 409 });
+  try {
+    const existing = await prisma.productCategory.findFirst({ where: { name: name.trim() } });
+    if (existing) {
+      return NextResponse.json({ error: "Category already exists" }, { status: 409 });
+    }
+
+    const category = await prisma.productCategory.create({
+      data: { name: name.trim() },
+    });
+
+    return NextResponse.json(category, { status: 201 });
+  } catch (err: any) {
+    console.error("Product category create error:", err);
+    return NextResponse.json({ error: err.message || "Internal error" }, { status: 500 });
   }
-
-  const category = await prisma.productCategory.create({
-    data: { name: name.trim() },
-  });
-
-  return NextResponse.json(category, { status: 201 });
 }

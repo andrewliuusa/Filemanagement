@@ -10,9 +10,9 @@ import {
   Search,
   RefreshCw,
   ChevronDown,
-  ChevronRight,
   X,
   Tag,
+  Pencil,
 } from "lucide-react";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
@@ -232,6 +232,125 @@ function UploadModal({
   );
 }
 
+function EditFirmwareModal({
+  firmware,
+  categories,
+  onClose,
+  onSuccess,
+}: {
+  firmware: Firmware;
+  categories: CategoryOption[];
+  onClose: () => void;
+  onSuccess: (updated: Firmware) => void;
+}) {
+  const [form, setForm] = useState({
+    modelName: firmware.modelName,
+    version: firmware.version,
+    productCategory: firmware.productCategory || "",
+    description: firmware.description || "",
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.modelName.trim() || !form.version.trim()) {
+      setError("Model name and version are required");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    const res = await fetch(`/api/firmware/${firmware.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modelName: form.modelName.trim(),
+        version: form.version.trim(),
+        productCategory: form.productCategory || null,
+        description: form.description.trim() || null,
+      }),
+    });
+    if (res.ok) {
+      const updated = await res.json();
+      onSuccess({ ...firmware, ...updated });
+      onClose();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setError(err.error || "Update failed");
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-base font-semibold text-gray-900">Edit Firmware</h2>
+          <button onClick={onClose} className="p-1 rounded hover:bg-gray-100">
+            <X className="w-4 h-4 text-gray-500" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Model Name <span className="text-red-500">*</span>
+            </label>
+            <input
+              value={form.modelName}
+              onChange={(e) => setForm({ ...form, modelName: e.target.value })}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="e.g. XR-2000"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Version <span className="text-red-500">*</span>
+            </label>
+            <input
+              value={form.version}
+              onChange={(e) => setForm({ ...form, version: e.target.value })}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="e.g. v1.2.3"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Product Category</label>
+            <select
+              value={form.productCategory}
+              onChange={(e) => setForm({ ...form, productCategory: e.target.value })}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
+            >
+              <option value="">— No category —</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.name}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+            <textarea
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              rows={2}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              placeholder="Release notes (optional)"
+            />
+          </div>
+          {error && (
+            <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
+            <button type="submit" disabled={saving} className="px-4 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50">
+              {saving ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function StatusDropdown({
   id,
   current,
@@ -303,20 +422,24 @@ function FirmwareTable({
   canManage,
   onStatusChange,
   onDelete,
+  onEdit,
 }: {
   firmwares: Firmware[];
   canManage: boolean;
   onStatusChange: (id: string, status: string) => void;
   onDelete: (id: string) => void;
+  onEdit: (fw: Firmware) => void;
 }) {
   return (
     <table className="min-w-full divide-y divide-gray-200">
       <thead className="bg-gray-50">
         <tr>
+          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">File Name</th>
+          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
           <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Model</th>
           <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Version</th>
+          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
           <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">File</th>
           <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Uploaded By</th>
           <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Updated</th>
           <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
@@ -326,12 +449,23 @@ function FirmwareTable({
         {firmwares.map((fw) => (
           <tr key={fw.id} className="hover:bg-gray-50">
             <td className="px-4 py-3">
-              <div className="text-sm font-medium text-gray-900">{fw.modelName}</div>
-              {fw.description && (
-                <div className="text-xs text-gray-400 truncate max-w-xs mt-0.5">{fw.description}</div>
-              )}
+              <div className="text-sm text-gray-700 truncate max-w-[180px]">{fw.originalName}</div>
+              <div className="text-xs text-gray-400">{formatBytes(fw.size)}</div>
             </td>
+            <td className="px-4 py-3 text-sm text-gray-500">
+              {fw.productCategory ? (
+                <span className="inline-flex items-center gap-1">
+                  <Tag className="w-3 h-3 text-gray-400" />{fw.productCategory}
+                </span>
+              ) : <span className="text-gray-300">—</span>}
+            </td>
+            <td className="px-4 py-3 text-sm font-medium text-gray-900">{fw.modelName}</td>
             <td className="px-4 py-3 text-sm text-gray-700 font-mono">{fw.version}</td>
+            <td className="px-4 py-3">
+              {fw.description ? (
+                <div className="text-sm text-gray-500 truncate max-w-[200px]">{fw.description}</div>
+              ) : <span className="text-sm text-gray-300">—</span>}
+            </td>
             <td className="px-4 py-3">
               {canManage ? (
                 <StatusDropdown id={fw.id} current={fw.status} onChange={(s) => onStatusChange(fw.id, s)} />
@@ -339,14 +473,18 @@ function FirmwareTable({
                 <StatusBadge status={fw.status} />
               )}
             </td>
-            <td className="px-4 py-3">
-              <div className="text-sm text-gray-700 truncate max-w-[180px]">{fw.originalName}</div>
-              <div className="text-xs text-gray-400">{formatBytes(fw.size)}</div>
-            </td>
             <td className="px-4 py-3 text-sm text-gray-500">{fw.uploadedBy.name}</td>
             <td className="px-4 py-3 text-sm text-gray-500">{formatDate(fw.updatedAt)}</td>
             <td className="px-4 py-3 text-right">
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex items-center justify-end gap-1">
+                {canManage && (
+                  <button
+                    onClick={() => onEdit(fw)}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 rounded"
+                  >
+                    <Pencil className="w-3 h-3" />Edit
+                  </button>
+                )}
                 <a
                   href={`/api/firmware/download/${fw.id}`}
                   className="inline-flex items-center gap-1 px-2 py-1 text-xs text-blue-600 hover:bg-blue-50 rounded"
@@ -367,48 +505,6 @@ function FirmwareTable({
         ))}
       </tbody>
     </table>
-  );
-}
-
-// ─── Category Group (collapsible) ───────────────────────────────────────────
-
-function CategoryGroup({
-  category,
-  firmwares,
-  canManage,
-  onStatusChange,
-  onDelete,
-  defaultOpen,
-}: {
-  category: string;
-  firmwares: Firmware[];
-  canManage: boolean;
-  onStatusChange: (id: string, status: string) => void;
-  onDelete: (id: string) => void;
-  defaultOpen: boolean;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-
-  return (
-    <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full px-4 py-3 flex items-center gap-2 bg-gray-50 hover:bg-gray-100 transition-colors text-left"
-      >
-        {open ? <ChevronDown className="w-4 h-4 text-gray-500" /> : <ChevronRight className="w-4 h-4 text-gray-500" />}
-        <Tag className="w-4 h-4 text-blue-500" />
-        <span className="text-sm font-semibold text-gray-800">{category}</span>
-        <span className="text-xs text-gray-400 ml-1">({firmwares.length})</span>
-      </button>
-      {open && (
-        <FirmwareTable
-          firmwares={firmwares}
-          canManage={canManage}
-          onStatusChange={onStatusChange}
-          onDelete={onDelete}
-        />
-      )}
-    </div>
   );
 }
 
@@ -435,6 +531,7 @@ export default function FirmwarePage() {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [showUpload, setShowUpload] = useState(false);
+  const [editingFirmware, setEditingFirmware] = useState<Firmware | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
 
   // Load product categories for dropdowns
@@ -502,22 +599,15 @@ export default function FirmwarePage() {
     }
   }
 
-  // Group firmware by category for manager view
-  function groupByCategory(items: Firmware[]) {
-    const groups = new Map<string, Firmware[]>();
-    const uncategorized: Firmware[] = [];
-    for (const fw of items) {
-      if (fw.productCategory) {
-        const list = groups.get(fw.productCategory) || [];
-        list.push(fw);
-        groups.set(fw.productCategory, list);
-      } else {
-        uncategorized.push(fw);
-      }
-    }
-    // Sort groups by category name
-    const sorted = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    return { sorted, uncategorized };
+  // Sort firmware by category (alphabetical), then by updatedAt (newest first)
+  // Uncategorized items go to the bottom
+  function sortedFirmwares(items: Firmware[]) {
+    return [...items].sort((a, b) => {
+      const catA = a.productCategory || "\uffff";
+      const catB = b.productCategory || "\uffff";
+      if (catA !== catB) return catA.localeCompare(catB);
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
   }
 
   return (
@@ -601,46 +691,14 @@ export default function FirmwarePage() {
               {query ? `No firmware found matching "${query}"` : "No firmware data"}
             </p>
           </div>
-        ) : canManage ? (
-          // Manager view: grouped by category
-          <div className="space-y-4">
-            {(() => {
-              const { sorted, uncategorized } = groupByCategory(firmwares);
-              return (
-                <>
-                  {sorted.map(([category, items]) => (
-                    <CategoryGroup
-                      key={category}
-                      category={category}
-                      firmwares={items}
-                      canManage={canManage}
-                      onStatusChange={handleStatusChange}
-                      onDelete={handleDelete}
-                      defaultOpen={true}
-                    />
-                  ))}
-                  {uncategorized.length > 0 && (
-                    <CategoryGroup
-                      category="Uncategorized"
-                      firmwares={uncategorized}
-                      canManage={canManage}
-                      onStatusChange={handleStatusChange}
-                      onDelete={handleDelete}
-                      defaultOpen={true}
-                    />
-                  )}
-                </>
-              );
-            })()}
-          </div>
         ) : (
-          // Regular user view: flat table
           <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
             <FirmwareTable
-              firmwares={firmwares}
-              canManage={false}
+              firmwares={canManage ? sortedFirmwares(firmwares) : firmwares}
+              canManage={canManage}
               onStatusChange={handleStatusChange}
               onDelete={handleDelete}
+              onEdit={setEditingFirmware}
             />
           </div>
         )}
@@ -651,6 +709,16 @@ export default function FirmwarePage() {
           onClose={() => setShowUpload(false)}
           onSuccess={() => loadFirmware(canManage ? new URLSearchParams() : undefined)}
           categories={categories}
+        />
+      )}
+      {editingFirmware && (
+        <EditFirmwareModal
+          firmware={editingFirmware}
+          categories={categories}
+          onClose={() => setEditingFirmware(null)}
+          onSuccess={(updated) => {
+            setFirmwares((prev) => prev.map((f) => f.id === updated.id ? { ...f, ...updated } : f));
+          }}
         />
       )}
     </div>
