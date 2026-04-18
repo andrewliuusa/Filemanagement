@@ -1,0 +1,112 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum FirmwareStatus {
+  DRAFT
+  RELEASED
+  EOL
+}
+
+model User {
+  id         String   @id @default(cuid())
+  name       String
+  email      String   @unique
+  password   String
+  role       Role     @default(USER)
+  company    String?
+  department String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  folderPermissions  FolderPermission[]
+  uploadedFiles      File[]
+  uploadedFirmwares  Firmware[]
+  firmwarePermission FirmwarePermission?
+}
+
+model Folder {
+  id        String   @id @default(cuid())
+  name      String
+  parentId  String?
+  parent    Folder?  @relation("FolderChildren", fields: [parentId], references: [id])
+  children  Folder[] @relation("FolderChildren")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  files       File[]
+  permissions FolderPermission[]
+}
+
+model FolderPermission {
+  id          String  @id @default(cuid())
+  userId      String
+  folderId    String
+  canUpload   Boolean @default(false)
+  canDownload Boolean @default(false)
+  canDelete   Boolean @default(false)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder Folder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, folderId])
+}
+
+model File {
+  id           String   @id @default(cuid())
+  name         String
+  originalName String
+  path         String
+  size         Int
+  mimeType     String
+  folderId     String
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  folder     Folder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  uploadedBy User   @relation(fields: [uploadedById], references: [id])
+}
+
+model Firmware {
+  id              String         @id @default(cuid())
+  modelName       String
+  version         String
+  description     String?
+  productCategory String?
+  originalName    String
+  path            String
+  size            Int
+  status          FirmwareStatus @default(DRAFT)
+  uploadedById    String
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id])
+
+  @@index([modelName])
+  @@index([productCategory])
+}
+
+model ProductCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FirmwarePermission {
+  id        String  @id @default(cuid())
+  userId    String  @unique
+  canManage Boolean @default(false) // false=view/download, true=full management
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
