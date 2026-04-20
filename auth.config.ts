@@ -2,6 +2,10 @@ import type { NextAuthConfig } from "next-auth";
 import { prisma } from "@/lib/prisma";
 
 export const authConfig: NextAuthConfig = {
+  // Self-hosted deployments (behind Nginx/reverse proxy, bare IP, custom domain)
+  // must opt into trusting the incoming Host header. Without this Auth.js v5
+  // rejects the request with UntrustedHost and the login endpoint 500s.
+  trustHost: true,
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },
   callbacks: {
@@ -26,13 +30,16 @@ export const authConfig: NextAuthConfig = {
       return token;
     },
     async session({ session, token }) {
-      if (token) {
-        session.user.id = token.id ?? "";
-        session.user.name = token.name ?? "";
-        session.user.role = token.role ?? "USER";
-        session.user.hasFirmwareAccess = token.hasFirmwareAccess ?? false;
-        session.user.hasFirmwareManage = token.hasFirmwareManage ?? false;
-      }
+      // Always populate session.user with safe defaults so downstream code can
+      // rely on role/flags being present even when the JWT is malformed.
+      session.user = {
+        ...session.user,
+        id: token?.id ?? session.user?.id ?? "",
+        name: token?.name ?? session.user?.name ?? "",
+        role: token?.role ?? "USER",
+        hasFirmwareAccess: token?.hasFirmwareAccess ?? false,
+        hasFirmwareManage: token?.hasFirmwareManage ?? false,
+      };
       return session;
     },
   },

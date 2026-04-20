@@ -75,9 +75,14 @@ Edit `.env` with your settings:
 # Database connection
 DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/file_firmware_manager?schema=public"
 
-# NextAuth configuration
-NEXTAUTH_SECRET="generate-a-random-32-char-string-here"
-NEXTAUTH_URL="http://YOUR_DOMAIN_OR_IP:3000"
+# Auth.js (NextAuth v5) configuration
+AUTH_SECRET="generate-a-random-32-char-string-here"
+AUTH_URL="http://YOUR_DOMAIN_OR_IP:3000"
+
+# Default admin bootstrap (used by `npm run db:ensure-admin`)
+DEFAULT_ADMIN_EMAIL="admin@example.com"
+DEFAULT_ADMIN_PASSWORD="change-me-before-first-deploy"
+DEFAULT_ADMIN_NAME="System Admin"
 
 # File upload directory
 UPLOAD_DIR="./uploads"
@@ -86,7 +91,8 @@ UPLOAD_DIR="./uploads"
 **Important notes:**
 - Replace `YOUR_PASSWORD` with your PostgreSQL password
 - Replace `YOUR_DOMAIN_OR_IP` with your server's actual domain or IP address
-- Generate a secure `NEXTAUTH_SECRET` using: `openssl rand -base64 32`
+- Generate a secure `AUTH_SECRET` using: `openssl rand -base64 32`
+- Set `DEFAULT_ADMIN_PASSWORD` to a strong value — it will be used on first bootstrap only
 
 ### 5. Initialize the Database
 
@@ -96,25 +102,40 @@ Push the Prisma schema to create all tables:
 npm run db:push
 ```
 
-### 6. Seed the Database (Optional)
+### 6. Bootstrap the Default Admin (Required for new deployments)
 
-Populate the database with initial test data:
+New deployments have no users, so the login page has nothing to authenticate
+against. Run the bootstrap script once to create an initial admin:
+
+```bash
+npm run db:ensure-admin
+```
+
+This is **idempotent and safe**: it only creates an admin when the users table
+is empty. On subsequent runs it detects existing users and skips.
+
+The admin credentials come from your `.env`:
+
+| Env var | Default | Notes |
+|---|---|---|
+| `DEFAULT_ADMIN_EMAIL` | `admin@example.com` | |
+| `DEFAULT_ADMIN_PASSWORD` | `admin123` | **Change this in production before running** |
+| `DEFAULT_ADMIN_NAME` | `System Admin` | |
+
+> **Warning**: Change the admin password immediately after first login.
+
+### 6b. Seed Test Data (Optional, development only)
+
+For development/demo environments you can populate extra test users and sample
+folders:
 
 ```bash
 npm run db:seed
 ```
 
-This creates the following test accounts:
-
-| Role | Email | Password | Notes |
-|------|-------|----------|-------|
-| Admin | admin@example.com | admin123 | Full system access |
-| User | user@example.com | user123 | Basic access with firmware view permission |
-| Product Manager | pm@example.com | pm123456 | Firmware management permission |
-
-It also creates sample folders: Engineering (with Software and Hardware sub-folders) and Sales.
-
-> **Warning**: Change the default passwords immediately after first login in a production environment.
+This creates `admin@example.com`/`admin123`, `user@example.com`/`user123`,
+`pm@example.com`/`pm123456`, plus Engineering/Software/Hardware/Sales folders.
+**Do not run this on production.**
 
 ### 7. Generate Prisma Client
 
@@ -155,7 +176,7 @@ npx next start -p 8080
 
 1. Update `.env`:
    ```env
-   NEXTAUTH_URL="https://your-domain.com"
+   AUTH_URL="https://your-domain.com"
    ```
 
 2. Configure the domain in the admin panel:
@@ -242,7 +263,8 @@ sudo systemctl start file-manager
 | `npm run start` | Start production server |
 | `npm run lint` | Run ESLint |
 | `npm run db:push` | Sync Prisma schema to database |
-| `npm run db:seed` | Seed database with test data |
+| `npm run db:seed` | Seed database with test data (dev/demo only) |
+| `npm run db:ensure-admin` | Create default admin if users table is empty (safe to re-run) |
 | `npm run db:studio` | Open Prisma Studio (database GUI) |
 
 ## Project Structure
@@ -279,9 +301,20 @@ sudo systemctl start file-manager
 - Verify `DATABASE_URL` in `.env` is correct
 - Check that the database `file_firmware_manager` exists
 
-### "NEXTAUTH_SECRET" error
-- Make sure `NEXTAUTH_SECRET` is set in `.env`
+### "AUTH_SECRET" / "NEXTAUTH_SECRET" error
+- Make sure `AUTH_SECRET` is set in `.env` (NextAuth v5 name)
 - It must be at least 32 characters long
+
+### "UntrustedHost" error on login
+- Auth.js rejects requests whose Host header it doesn't recognize.
+- This project sets `trustHost: true` in `auth.config.ts`, which handles reverse
+  proxies and bare-IP deployments. If you removed it, either put it back or set
+  `AUTH_TRUST_HOST=true` in the environment.
+
+### `Cannot read properties of undefined (reading 'role')` on dashboard
+- Means the session reached a page without a valid user. Usually caused by an
+  `UntrustedHost` failure upstream (fix that first) or a stale JWT cookie —
+  clear cookies and sign in again.
 
 ### File upload fails
 - Check that the `uploads/` directory is writable
@@ -289,7 +322,7 @@ sudo systemctl start file-manager
 
 ### Cannot access from other machines
 - Make sure the firewall allows the port (default 3000)
-- Set `NEXTAUTH_URL` to the server's external IP or domain, not `localhost`
+- Set `AUTH_URL` to the server's external IP or domain, not `localhost`
 
 ## License
 

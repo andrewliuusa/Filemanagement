@@ -8,29 +8,29 @@ import { cn } from "@/lib/utils";
 import { FolderOpen, Cpu, Settings, LogOut, User } from "lucide-react";
 
 interface SidebarUser {
-  id: string;
+  id?: string;
   name?: string | null;
   email?: string | null;
-  role: string;
-  hasFirmwareAccess: boolean;
-  hasFirmwareManage: boolean;
+  role?: string;
+  hasFirmwareAccess?: boolean;
+  hasFirmwareManage?: boolean;
 }
 
-export default function Sidebar({ user }: { user: SidebarUser }) {
+export default function Sidebar({ user }: { user?: SidebarUser | null }) {
   const pathname = usePathname();
-  const isAdmin = user.role === "ADMIN";
+  const isAdmin = user?.role === "ADMIN";
 
   const [firmwarePerm, setFirmwarePerm] = useState({
-    hasFirmwareAccess: user.hasFirmwareAccess,
-    hasFirmwareManage: user.hasFirmwareManage,
+    hasFirmwareAccess: !!user?.hasFirmwareAccess,
+    hasFirmwareManage: !!user?.hasFirmwareManage,
   });
 
   useEffect(() => {
-    if (isAdmin) return;
+    if (isAdmin || !user?.id) return;
     fetch("/api/users/me/firmware-permission")
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data) setFirmwarePerm(data); });
-  }, [isAdmin, user.id]);
+  }, [isAdmin, user?.id]);
 
   const navItems = [
     { href: "/files", label: "Files", icon: FolderOpen, show: true },
@@ -72,7 +72,7 @@ export default function Sidebar({ user }: { user: SidebarUser }) {
             <User className="w-3.5 h-3.5 text-blue-600" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-gray-900 truncate">{user.name}</p>
+            <p className="text-xs font-medium text-gray-900 truncate">{user?.name ?? ""}</p>
             <p className="text-xs text-gray-400 truncate">
               {isAdmin ? "Admin" : firmwarePerm.hasFirmwareManage ? "Firmware Manager" : "User"}
             </p>
